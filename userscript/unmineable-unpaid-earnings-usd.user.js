@@ -1,9 +1,9 @@
 
 // ==UserScript==
-// @name         unMineable - Unpaid Earnings USD + Payments USDT
+// @name         unMineable - Unpaid Earnings + Payments USD
 // @namespace    https://unmineable.com/
-// @version      2.7
-// @description  Shows USD values for unpaid balances and USDT equivalents for completed payments
+// @version      2.8
+// @description  Shows USD equivalents for unpaid balances and completed payments
 // @match        https://unmineable.com/account/*
 // @grant        GM_xmlhttpRequest
 // @connect      api.coingecko.com
@@ -19,7 +19,7 @@
     // ============================================================
 
     const USD_ELEMENT_CLASS = 'unmineable-usd-value';
-    const USDT_ELEMENT_CLASS = 'unmineable-usdt-value';
+    const PAYMENT_USD_ELEMENT_CLASS = 'unmineable-payment-usd-value';
 
     const BALANCE_UPDATE_INTERVAL = 2000;
     const PRICE_REFRESH_INTERVAL = 5 * 60 * 1000;
@@ -149,7 +149,8 @@
 
         priceCache[coin] = {
             price: price,
-            timestamp: Date.now()
+            timestamp: Date.now(),
+ source: source
         };
 
         console.log(
@@ -198,7 +199,9 @@
                                   const price = Number(data?.price);
 
                                   if (Number.isFinite(price) && price > 0) {
-                                      setPrice(coin, price, 'Binance');
+                                      // Binance provides a USDT quote. Treat it as an
+                                      // approximate USD price for display purposes.
+                                      setPrice(coin, price, 'Binance (USDT quote, approx. USD)');
                                   } else {
                                       console.warn(
                                           '[unMineable USD] Binance price unavailable:',
@@ -356,7 +359,18 @@
     }
 
     // ============================================================
-    // CREATE USD DISPLAY
+    // USD FORMATTING
+    // ============================================================
+
+    function formatUSD(value) {
+        return '≈ $' + value.toLocaleString('en-US', {
+            minimumFractionDigits: 2,
+            maximumFractionDigits: 2
+        }) + ' USD';
+    }
+
+    // ============================================================
+    // CREATE USD DISPLAY FOR UNPAID BALANCE
     // ============================================================
 
     function getOrCreateUSDElement(balanceElement) {
@@ -391,24 +405,24 @@
     }
 
     // ============================================================
-    // CREATE USDT PAYMENT DISPLAY
+    // CREATE USD DISPLAY FOR COMPLETED PAYMENT
     // ============================================================
 
-    function getOrCreateUSDTElement(amountElement) {
+    function getOrCreatePaymentUSDElement(amountElement) {
         const container = amountElement.parentElement;
 
         if (!container) return null;
 
-        let usdtElement = container.querySelector(
-            '.' + USDT_ELEMENT_CLASS
+        let usdElement = container.querySelector(
+            '.' + PAYMENT_USD_ELEMENT_CLASS
         );
 
-        if (!usdtElement) {
-            usdtElement = document.createElement('span');
+        if (!usdElement) {
+            usdElement = document.createElement('span');
 
-            usdtElement.className = USDT_ELEMENT_CLASS;
+            usdElement.className = PAYMENT_USD_ELEMENT_CLASS;
 
-            usdtElement.style.cssText = `
+            usdElement.style.cssText = `
             display: inline-block;
             margin-left: 10px;
             font-size: 13px;
@@ -419,10 +433,10 @@
             pointer-events: none;
             `;
 
-            container.appendChild(usdtElement);
+            container.appendChild(usdElement);
         }
 
-        return usdtElement;
+        return usdElement;
     }
 
     // ============================================================
@@ -455,7 +469,7 @@
         const cached = priceCache[coin];
 
         if (!cached) {
-            usdElement.textContent = '≈ $...';
+            usdElement.textContent = '≈ $... USD';
 
             usdElement.title =
             'Waiting for ' + coin + '/USD price';
@@ -465,16 +479,13 @@
 
         const usdValue = balance * cached.price;
 
-        usdElement.textContent =
-        '≈ $' + usdValue.toLocaleString('en-US', {
-            minimumFractionDigits: 2,
-            maximumFractionDigits: 2
-        });
+        usdElement.textContent = formatUSD(usdValue);
 
         usdElement.title =
         balance + ' ' + coin +
         ' × $' + cached.price.toLocaleString('en-US') +
-        ' ' + coin + '/USD';
+        ' ' + coin + '/USD' +
+        '\nPrice source: ' + cached.source;
     }
 
     // ============================================================
@@ -502,40 +513,32 @@
 
         if (!Number.isFinite(amount)) return;
 
-        const usdtElement = getOrCreateUSDTElement(amountElement);
+        const usdElement = getOrCreatePaymentUSDElement(amountElement);
 
-        if (!usdtElement) return;
+        if (!usdElement) return;
 
         const cached = priceCache[coin];
 
         if (!cached) {
-            usdtElement.textContent = '≈ ... USDT';
+            usdElement.textContent = '≈ $... USD';
 
-            usdtElement.title =
-            'Waiting for ' + coin + '/USDT price';
+            usdElement.title =
+            'Waiting for ' + coin + '/USD price';
 
             return;
         }
 
-        // USD price is used as an approximate USDT equivalent.
-        // USDT is treated as approximately $1 USD.
+        // Calculate the approximate USD value using the current market price.
+        const usdValue = amount * cached.price;
 
-        const usdtValue = amount * cached.price;
+        usdElement.textContent = formatUSD(usdValue);
 
-        usdtElement.textContent =
-        '≈ ' + usdtValue.toLocaleString('en-US', {
-            minimumFractionDigits: 2,
-            maximumFractionDigits: 2
-        }) + ' USDT';
-
-        usdtElement.title =
+        usdElement.title =
         amount + ' ' + coin +
         ' × $' + cached.price.toLocaleString('en-US') +
         ' ' + coin + '/USD' +
-        '\nApproximate USDT equivalent at current market price.' +
-        '\nPrice source: ' + (
-            cached ? 'Cached market price' : 'Unavailable'
-        );
+        '\nThis is an estimate using the current market price, not the historical payment-time price.' +
+        '\nPrice source: ' + cached.source;
     }
 
     // ============================================================
@@ -623,11 +626,11 @@
 
     function start() {
         console.log(
-            '[unMineable USD] Script v2.7 started.'
+            '[unMineable USD] Script v2.8 started.'
         );
 
         console.log(
-            '[unMineable USD] Unpaid balances + Payments USDT enabled.'
+            '[unMineable USD] Unpaid balances + Payments USD enabled.'
         );
 
         updateAllDisplays();
